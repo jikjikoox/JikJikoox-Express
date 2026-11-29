@@ -1,47 +1,91 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { Clock, LogOut, RefreshCw, ShieldAlert, WifiOff } from 'lucide-react';
 import { BrandAccentBar, BrandLogo } from './components/BrandLogo';
 import { CourierApplicationPage } from './pages/CourierApplicationPage';
+import { LoginPage } from './pages/LoginPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GlobalNetworkAlert } from './components/GlobalNetworkAlert';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import { CourierAppProvider, useCourierApp } from './context/CourierAppContext';
 import type { AppTab } from './types/delivery';
 
-const AppShell = lazy(() =>
+const CHUNK_RELOAD_GUARD_KEY = 'jikjikoox_express_chunk_reload_v1';
+
+function isDynamicImportError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+    message
+  );
+}
+
+function lazyWithRetry<T extends ComponentType<any>>(
+  loader: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const mod = await loader();
+        try {
+          window.sessionStorage.removeItem(CHUNK_RELOAD_GUARD_KEY);
+        } catch {
+          // Ignore storage restrictions
+        }
+        return mod;
+      } catch (error) {
+        lastError = error;
+        if (!isDynamicImportError(error)) {
+          throw error;
+        }
+        if (attempt < 2) {
+          await new Promise((resolve) => window.setTimeout(resolve, 350 * (attempt + 1)));
+        }
+      }
+    }
+
+    if (typeof window !== 'undefined' && isDynamicImportError(lastError)) {
+      try {
+        const alreadyReloaded = window.sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY) === '1';
+        if (!alreadyReloaded) {
+          window.sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, '1');
+          window.location.reload();
+          return new Promise<{ default: T }>(() => undefined);
+        }
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
+
+    throw lastError;
+  });
+}
+
+const AppShell = lazyWithRetry(() =>
   import('./components/AppShell').then((m) => ({ default: m.AppShell }))
 );
-const LoginPage = lazy(() =>
-  import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
-);
-
-const AdminDriversPage = lazy(() =>
+const AdminDriversPage = lazyWithRetry(() =>
   import('./pages/AdminDriversPage').then((m) => ({ default: m.AdminDriversPage }))
 );
-const AdminFleetMapPage = lazy(() =>
+const AdminFleetMapPage = lazyWithRetry(() =>
   import('./pages/AdminFleetMapPage').then((m) => ({ default: m.AdminFleetMapPage }))
 );
-const DashboardPage = lazy(() =>
+const DashboardPage = lazyWithRetry(() =>
   import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
 );
-const HistoryPage = lazy(() =>
+const HistoryPage = lazyWithRetry(() =>
   import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage }))
 );
-const MissionDetailPage = lazy(() =>
+const MissionDetailPage = lazyWithRetry(() =>
   import('./pages/MissionDetailPage').then((m) => ({ default: m.MissionDetailPage }))
 );
-const MissionsPage = lazy(() =>
+const MissionsPage = lazyWithRetry(() =>
   import('./pages/MissionsPage').then((m) => ({ default: m.MissionsPage }))
 );
-const NotificationsPage = lazy(() =>
+const NotificationsPage = lazyWithRetry(() =>
   import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage }))
 );
-const FinancePage = lazy(() =>
-  import('./pages/FinancePage').then((m) => ({ default: m.FinancePage }))
-);
-const ProfilePage = lazy(() =>
-  import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage }))
-);
+const FinancePage = lazyWithRetry(() => import('./pages/FinancePage').then((m) => ({ default: m.FinancePage })));
+const ProfilePage = lazyWithRetry(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 
 const TAB_TITLES: Record<AppTab, string> = {
   dashboard: 'JikJikoox Express',

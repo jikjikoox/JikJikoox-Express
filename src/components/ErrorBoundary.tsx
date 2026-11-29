@@ -21,8 +21,21 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     console.error('JikJikoox Express ErrorBoundary:', error);
   }
 
-  handleReload = () => {
+  handleReload = async () => {
     this.setState({ hasError: false, message: '' });
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((key) => key.startsWith('jikjikoox-express-'))
+            .map((key) => caches.delete(key))
+        );
+      }
+      window.sessionStorage.removeItem('jikjikoox_express_chunk_reload_v1');
+    } catch {
+      // Ignore cache/storage restrictions
+    }
     window.location.reload();
   };
 
@@ -32,6 +45,13 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
       if (this.state.message.includes('Missing or insufficient permissions')) {
         friendly =
           'Accès refusé par les règles de sécurité Firestore. Vérifiez que votre compte livreur est actif et connecté.';
+      } else if (
+        /Failed to fetch dynamically imported module|Importing a module script failed/i.test(
+          this.state.message
+        )
+      ) {
+        friendly =
+          'Une mise à jour de l’application ou une coupure réseau empêche le chargement d’un module. Rechargez la page pour synchroniser la dernière version.';
       }
 
       return (

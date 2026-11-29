@@ -7,7 +7,7 @@
  *   et une détection fiable hors connexion, sans jamais mettre en cache les API authentifiées.
  */
 
-const EXPRESS_CACHE = 'jikjikoox-express-shell-v2';
+const EXPRESS_CACHE = 'jikjikoox-express-shell-v3';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -113,9 +113,28 @@ function isExcludedPath(pathname) {
     pathname.startsWith('/rest/') ||
     pathname.startsWith('/storage/') ||
     pathname.startsWith('/api/') ||
+    pathname.startsWith('/src/') ||
+    pathname.startsWith('/node_modules/') ||
+    pathname.startsWith('/@vite/') ||
+    pathname.startsWith('/@fs/') ||
+    pathname.startsWith('/@id/') ||
+    pathname.startsWith('/@react-refresh') ||
+    pathname.endsWith('.ts') ||
+    pathname.endsWith('.tsx') ||
+    pathname.endsWith('.jsx') ||
     pathname === '/healthz' ||
     pathname === '/firebase-messaging-sw.js'
   );
+}
+
+function isCacheableStaticResponse(request, response) {
+  if (!response || !response.ok || response.type !== 'basic') return false;
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  // Never cache an HTML fallback page under a script/style/font/image asset key
+  if (request.mode !== 'navigate' && contentType.includes('text/html')) {
+    return false;
+  }
+  return true;
 }
 
 self.addEventListener('fetch', (event) => {
@@ -150,11 +169,31 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Network-first for JS/CSS chunks so newly built dynamic imports never serve stale cached scripts
+  if (
+    request.destination === 'script' ||
+    request.destination === 'style' ||
+    url.pathname.startsWith('/assets/')
+  ) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (isCacheableStaticResponse(request, response)) {
+            const copy = response.clone();
+            caches.open(EXPRESS_CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined);
+          }
+          return response;
+        })
+        .catch(async () => (await caches.match(request)) || Response.error())
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
         .then((response) => {
-          if (response.ok && response.type === 'basic') {
+          if (isCacheableStaticResponse(request, response)) {
             const copy = response.clone();
             caches.open(EXPRESS_CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined);
           }

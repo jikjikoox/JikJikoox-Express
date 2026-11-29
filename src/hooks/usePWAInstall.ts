@@ -49,6 +49,29 @@ function ensureGlobalPwaListeners() {
 
   if (!swRegistrationStarted && 'serviceWorker' in navigator && window.isSecureContext) {
     swRegistrationStarted = true;
+    if (import.meta.env.DEV) {
+      // Avoid intercepting Vite dev module transforms (/src/*, /node_modules/.vite/*) with a cached Service Worker
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) =>
+          Promise.all(registrations.map((registration) => registration.unregister()))
+        )
+        .catch(() => undefined);
+      if ('caches' in window) {
+        caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys
+                .filter((key) => key.startsWith('jikjikoox-express-'))
+                .map((key) => caches.delete(key))
+            )
+          )
+          .catch(() => undefined);
+      }
+      return;
+    }
+
     const workerConfig = new URLSearchParams({
       apiKey: firebasePublicConfig.apiKey || '',
       authDomain: firebasePublicConfig.authDomain || '',
