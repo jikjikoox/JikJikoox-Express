@@ -182,4 +182,8 @@ const handleRequest = async (req: Request): Promise<Response> => {
     console.error("express-cod-payment-confirm", error);
     return reply(req, { error: "Impossible de vérifier le QR ou confirmer le paiement." }, 500);
   }
-};\n\nif (denoRuntime?.serve) {\n  denoRuntime.serve(handleRequest);\n}\n
+};
+
+if (denoRuntime?.serve) {
+  denoRuntime.serve(handleRequest);
+}
