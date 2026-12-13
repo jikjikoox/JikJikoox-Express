@@ -1,7 +1,16 @@
+// @ts-ignore Deno resolves remote modules at Edge Function runtime.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+// @ts-ignore Deno resolves remote modules at Edge Function runtime.
 import { createRemoteJWKSet, jwtVerify } from "https://esm.sh/jose@5.9.6";
 
-const GOOGLE_SECURE_TOKEN_JWKS = createRemoteJWKSet(
+const denoRuntime = (globalThis as unknown as {
+  Deno?: {
+    env: { get(key: string): string | undefined };
+    serve(handler: (req: Request) => Promise<Response>): void;
+  };
+}).Deno;
+const envGet = (key: string) => denoRuntime?.env.get(key) || "";
+\nconst GOOGLE_SECURE_TOKEN_JWKS = createRemoteJWKSet(
   new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
 );
 const ALLOWED_ORIGIN = "https://livraison.jikjikoox.com";
@@ -24,16 +33,16 @@ function reply(req: Request, body: Record<string, unknown>, status = 200) {
 }
 
 function serviceKey(): string {
-  const direct = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const direct = envGet("SUPABASE_SERVICE_ROLE_KEY");
   if (direct) return direct;
-  const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
+  const raw = envGet("SUPABASE_SECRET_KEYS");
   if (raw) {
     try {
       const parsed = JSON.parse(raw);
       const value = parsed.default;
       if (typeof value === "string") {
         if (value.startsWith("sb_secret_")) return value;
-        const resolved = Deno.env.get(value);
+        const resolved = envGet(value);
         if (resolved) return resolved;
       }
     } catch {
@@ -56,7 +65,7 @@ function sha256Hex(value: string): Promise<string> {
   );
 }
 
-Deno.serve(async (req: Request) => {
+const handleRequest = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return reply(req, { error: "Method not allowed" }, 405);
 
@@ -65,7 +74,7 @@ Deno.serve(async (req: Request) => {
     const match = authHeader.match(/^Bearer\s+(.+)$/i);
     if (!match) return reply(req, { error: "Connexion livreur requise" }, 401);
 
-    const projectId = Deno.env.get("FIREBASE_PROJECT_ID") || "livraisonjikjikoox";
+    const projectId = envGet("FIREBASE_PROJECT_ID") || "livraisonjikjikoox";
     const { payload } = await jwtVerify(match[1], GOOGLE_SECURE_TOKEN_JWKS, {
       issuer: "https://securetoken.google.com/" + projectId,
       audience: projectId,
@@ -84,7 +93,7 @@ Deno.serve(async (req: Request) => {
       return reply(req, { error: "QR ou montant invalide" }, 400);
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const supabaseUrl = envGet("SUPABASE_URL");
     if (!supabaseUrl) throw new Error("Supabase URL missing");
     const admin = createClient(supabaseUrl, serviceKey(), {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -172,4 +181,4 @@ Deno.serve(async (req: Request) => {
     console.error("express-cod-payment-confirm", error);
     return reply(req, { error: "Impossible de vérifier le QR ou confirmer le paiement." }, 500);
   }
-});
+};\n\nif (denoRuntime?.serve) {\n  denoRuntime.serve(handleRequest);\n}\n
