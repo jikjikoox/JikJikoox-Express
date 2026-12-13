@@ -10,7 +10,8 @@ const denoRuntime = (globalThis as unknown as {
   };
 }).Deno;
 const envGet = (key: string) => denoRuntime?.env.get(key) || "";
-\nconst GOOGLE_SECURE_TOKEN_JWKS = createRemoteJWKSet(
+
+const GOOGLE_SECURE_TOKEN_JWKS = createRemoteJWKSet(
   new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
 );
 const ALLOWED_ORIGIN = "https://livraison.jikjikoox.com";
